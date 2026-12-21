@@ -1,0 +1,79 @@
+{
+  "test_count": 5000,
+  "selected_epoch": 8,
+  "thresholds": [
+    0.25,
+    0.3499999940395355
+  ],
+  "class_names": [
+    "normal",
+    "shifted",
+    "bridge"
+  ],
+  "confusion": [
+    [
+      2787,
+      0,
+      21
+    ],
+    [
+      0,
+      1273,
+      0
+    ],
+    [
+      51,
+      0,
+      868
+    ]
+  ],
+  "accuracy": 0.9856,
+  "per_class_f1": [
+    0.9872476089266737,
+    1.0,
+    0.9601769911504425
+  ],
+  "macro_f1": 0.982474866692372,
+  "localization": {
+    "shifted": {
+      "recall_at_iou50": 1.0,
+      "precision_at_iou50": 1.0,
+      "mean_iou_on_true_class": 0.9638903141021729
+    },
+    "bridge": {
+      "recall_at_iou50": 0.9390642002176278,
+      "precision_at_iou50": 0.9707536557930259,
+      "mean_iou_on_true_class": 0.769077718257904
+    }
+  },
+  "queue": [
+    {
+      "defects": 5,
+      "replicates": 200,
+      "random_top20": 0.925,
+      "random_half": 50.395,
+      "prism_top20": 4.985,
+      "prism_half": 3.0
+    },
+    {
+      "defects": 10,
+      "replicates": 200,
+      "random_top20": 2.205,
+      "random_half": 43.49,
+      "prism_top20": 9.965,
+      "prism_half": 5.0
+    },
+    {
+      "defects": 20,
+      "replicates": 200,
+      "random_top20": 4.205,
+      "random_half": 47.15,
+      "prism_top20": 19.525,
+      "prism_half": 10.0
+    }
+  ],
+  "latency_median_ms": 3.0046,
+  "latency_p95_ms": 4.1001449999999995,
+  "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+  "model_bytes": 294140
+}

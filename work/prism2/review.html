@@ -1,0 +1,86 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRISM · PCB 재검사</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f3;color:#152e28;font:15px/1.5 'Malgun Gothic',system-ui,sans-serif}header{background:#103e34;color:white;padding:18px max(4vw,18px);font-size:21px;font-weight:700}header small{font-size:13px;font-weight:400;margin-left:16px;color:#d2e7dd}main{max-width:1040px;margin:24px auto;padding:0 15px}section,aside{background:white;border:1px solid #cbd8d1;border-radius:8px;padding:16px}.tools,.buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,select,.upload{cursor:pointer;border:1px solid #a5b8ad;border-radius:5px;background:white;color:#173e31;padding:8px 12px;font:inherit}button:hover,.upload:hover{background:#eef4f0}button:disabled{opacity:.55;cursor:default}.upload,.primary{background:#17523d;color:white}.upload:hover,.primary:hover{background:#27654e}.layout{display:grid;grid-template-columns:minmax(210px,1fr) 2fr;gap:14px;margin:14px 0}.list{max-height:490px;overflow:auto}.list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:13px;overflow-wrap:anywhere}.selected{border:2px solid #237954;font-weight:700}h2{margin:0 0 10px;font-size:16px}canvas{display:block;max-width:100%;margin:auto;background:#e3e9e3;width:min(100%,440px);height:auto;image-rendering:pixelated}#status{margin:10px 0 0}#details{min-height:24px;font-weight:600}#message{font-size:13px;color:#48635a}.study aside{display:none}.study .layout{grid-template-columns:1fr}@media(max-width:650px){.layout{grid-template-columns:1fr}.list{max-height:145px}}
+</style>
+<header>PRISM <small>PCB 재검사 · 합성 데이터 연구용</small></header>
+<main><section><div class="tools" id="toolbar">
+<button id="demo">예제 30장</button><label class="upload">사진 열기<input id="files" type="file" multiple accept="image/*" hidden></label>
+<select id="order" aria-label="검토 순서"><option value="input">입력 순서</option><option value="ai">AI 추천 순서</option></select>
+<button id="study1">평가자 A 실험</button><button id="study2">평가자 B 실험</button></div>
+<p id="status" role="status">예제를 선택하거나 부품 한 개를 중심으로 자른 검사 사진을 여세요.</p></section>
+<div class="layout"><aside><h2>재검사 목록</h2><div class="list" id="list"></div></aside><section><h2 id="title">검사 이미지</h2>
+<canvas id="screen" width="480" height="480"></canvas><p id="details"></p>
+<label><input id="overlay" type="checkbox" checked> AI 위치 표시</label>
+<p>최종 판정</p><div class="buttons"><button data-value="normal">정상</button><button data-value="defect">불량</button><button data-value="hold">보류</button></div></section></div>
+<div class="buttons"><button id="save" class="primary">판정 기록 CSV 저장</button><button id="reset">새 세션</button></div><p id="message"></p></main>
+<script>
+/*ENGINE*/
+const rawWeights=/*WEIGHTS*/, sampleSets=/*SAMPLES*/;
+const weights=Object.fromEntries(Object.entries(rawWeights).map(([k,s])=>[k,new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer)]));
+const el=id=>document.getElementById(id), names=['정상','밀림','쇼트'];
+let queue=[],results=[],current=null,timer=0,mode='review',version=0,locked=false,busy=false;
+function csvCell(x){return '"'+String(x??'').replaceAll('"','""')+'"'}
+function saveCsv(){
+ if(!results.length){el('message').textContent='저장할 판정이 없습니다.';return}
+ const keys=Object.keys(results[0]),s=[keys,...results.map(r=>keys.map(k=>r[k]))].map(row=>row.map(csvCell).join(',')).join('\r\n');
+ const link=document.createElement('a'),url=URL.createObjectURL(new Blob(['\uFEFF',s],{type:'text/csv;charset=utf-8'}));link.href=url;link.download='PRISM_'+mode+'_reviews.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function readImage(url){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=url})}
+async function predictItem(item){
+ const img=await readImage(item.url), c=document.createElement('canvas');c.width=96;c.height=96;
+ const ctx=c.getContext('2d');ctx.drawImage(img,0,0,96,96);
+ const bytes=ctx.getImageData(0,0,96,96).data,gray=new Uint8Array(9216);
+ for(let i=0;i<gray.length;i++)gray[i]=Math.round(.299*bytes[i*4]+.587*bytes[i*4+1]+.114*bytes[i*4+2]);
+ return prismPredict(gray,weights);
+}
+function orderItems(){return el('order').value==='ai'?[...queue].sort((a,b)=>b.pred.margin-a.pred.margin):queue}
+function drawList(){
+ const p=el('list');p.replaceChildren();if(mode!=='review')return;
+ for(const item of orderItems()){const b=document.createElement('button');b.textContent=(item.done?'✓ ':'')+item.id;b.className=item===current?'selected':'';b.onclick=()=>show(item);p.appendChild(b)}
+}
+async function show(item,start=true){
+ const token=++version;current=item;if(start)timer=0;drawList();
+ if(!item)return;
+ const img=await readImage(item.url);if(token!==version)return;
+ const ctx=el('screen').getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(img,0,0,480,480);
+ const on=mode==='review'?el('overlay').checked:item.mark;
+ if(mode!=='review')el('overlay').checked=on;
+ const pred=item.pred;
+ if(on && pred.label){const [x,y,r,b]=pred.box;ctx.strokeStyle='#ffda43';ctx.lineWidth=3;ctx.strokeRect(x*5,y*5,(r-x)*5,(b-y)*5)}
+ el('title').textContent=mode==='review'?item.id:'검사 '+(results.length+1)+' / '+queue.length;
+ el('details').textContent=mode==='review'?(on?(pred.label?'AI 의심 유형 · '+names[pred.label]:'AI 결과 · 표시할 결함 없음'):'원본 이미지'):(on?'위치 표시 조건':'원본 조건');
+ if(start)timer=performance.now();
+}
+async function start(items,newMode){
+ if(busy||(!locked&&results.length&&!confirm('새 목록을 열까요? 필요한 판정 기록은 먼저 저장해 주세요.')))return;
+ busy=true;locked=false;timer=0;++version;current=null;
+ for(const old of queue)if(old.url.startsWith('blob:'))URL.revokeObjectURL(old.url);
+ queue=[];results=[];mode=newMode;document.body.classList.toggle('study',mode!=='review');
+ el('toolbar').hidden=mode!=='review';el('toolbar').style.display=mode==='review'?'flex':'none';el('overlay').disabled=mode!=='review';
+ el('order').value='input';el('message').textContent='';let failures=0;
+ for(const item of items){try{item.pred=await predictItem(item);queue.push(item)}catch{failures++;if(item.url.startsWith('blob:'))URL.revokeObjectURL(item.url)}}
+ el('status').textContent=mode==='review'?'검토 대상 '+queue.length+'장'+(failures?' · 읽기 실패 '+failures+'장':''):'팀 내부 판정 실험 · 사진이 표시된 순간부터 응답까지 시간을 기록합니다.';
+ if(queue.length)await show(queue[0]);else drawList();busy=false;
+}
+function demoRows(items){return items.map(v=>({...v,url:'data:image/jpeg;base64,'+v.jpg}))}
+function study(who){
+ const rows=demoRows(sampleSets.study).map(r=>({...r,mark:(who==='A')===(r.block==='B')}));
+ start(rows,who);
+}
+async function record(value){
+ if(!current||current.done||!timer||locked||busy)return;
+ const seconds=(performance.now()-timer)/1000;timer=0;
+ current.done=true;
+ results.push({participant:mode,id:current.id,block:current.block??'',overlay:el('overlay').checked?1:0,response:value,seconds:seconds.toFixed(3),reference:current.truth??'',ai_class:['normal','shifted','bridge'][current.pred.label]});
+ const next=orderItems().find(v=>!v.done);
+ if(next)await show(next);
+ else{locked=true;drawList();el('status').textContent='판정 완료 · CSV를 저장하세요.';el('message').textContent=results.length+'건 기록 완료'}
+}
+el('demo').onclick=()=>start(demoRows(sampleSets.demo),'review');el('study1').onclick=()=>study('A');el('study2').onclick=()=>study('B');
+el('files').onchange=e=>{const files=Array.from(e.target.files);if(files.length)start(files.map(f=>({id:f.name,url:URL.createObjectURL(f)})),'review');e.target.value=''};
+el('order').onchange=()=>{drawList();const next=orderItems().find(v=>!v.done);if(next)show(next)};
+el('overlay').onchange=()=>{if(current)show(current,false)};el('save').onclick=saveCsv;
+el('reset').onclick=()=>{if(!results.length||confirm('저장한 뒤 새 세션을 시작할까요?'))location.reload()};
+for(const b of document.querySelectorAll('[data-value]'))b.onclick=()=>record(b.dataset.value);
+</script></html>
